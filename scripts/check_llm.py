@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sys
 
-from orbitra_rag.llm import LLMClient
+from orbitra_rag.llm import LLMClient, LLMUnavailableError
 from orbitra_rag.providers import ConfigurationError
 
 DEMO_PROMPTS = [
@@ -64,4 +64,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except LLMUnavailableError as exc:  # all models overloaded: one clear line instead of a traceback
+        print(f"\n{exc}")
+        sys.exit(3)

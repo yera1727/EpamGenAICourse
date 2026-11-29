@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from orbitra_rag.llm import LLMUnavailableError
 from orbitra_rag.providers import ConfigurationError
 from orbitra_rag.rag import RAGPipeline
 
@@ -44,4 +45,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except LLMUnavailableError as exc:  # all models overloaded: one clear line instead of a traceback
+        print(f"\n{exc}")
+        sys.exit(3)
