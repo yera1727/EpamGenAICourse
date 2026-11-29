@@ -25,6 +25,7 @@ def create_openai_client(settings: Settings) -> OpenAI:
             azure_endpoint=settings.dial_endpoint,
             api_version=settings.dial_api_version,
             max_retries=0,  # retries are handled by our own clients
+            timeout=settings.request_timeout_s,
         )
     if settings.provider == "gemini":
         if not settings.gemini_api_key or settings.gemini_api_key.startswith("your-"):
@@ -32,13 +33,19 @@ def create_openai_client(settings: Settings) -> OpenAI:
                 "GEMINI_API_KEY is not set. Get a free key at https://aistudio.google.com and put it into .env."
             )
         # Google exposes an OpenAI-compatible endpoint for Gemini models.
-        return OpenAI(api_key=settings.gemini_api_key, base_url=settings.gemini_base_url, max_retries=0)
+        return OpenAI(
+            api_key=settings.gemini_api_key,
+            base_url=settings.gemini_base_url,
+            max_retries=0,
+            timeout=settings.request_timeout_s,
+        )
     if settings.provider == "openai":
         if not settings.openai_api_key:
             raise ConfigurationError("OPENAI_API_KEY is not set.")
         return OpenAI(
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url or None,
+            timeout=settings.request_timeout_s,
             max_retries=0,
         )
     raise ConfigurationError(f"Unknown PROVIDER '{settings.provider}'. Use 'gemini', 'dial' or 'openai'.")

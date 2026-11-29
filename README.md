@@ -134,7 +134,7 @@ Every source unit is annotated so that each future chunk can carry rich metadata
 | Vector DB | **Qdrant 1.20** (Docker image `qdrant/qdrant:v1.20.2`) | Free, local, native vector search + payload filtering, web dashboard on `:6333/dashboard`. Accessed via its REST API with `httpx` (the official `qdrant-client` pulls in `grpcio`, whose native DLL is blocked by Windows Application Control on the dev machine). |
 | Provider | **Google Gemini** via its OpenAI-compatible endpoint (default); EPAM DIAL and OpenAI also supported | Switched with `PROVIDER` in `.env`; one `openai` SDK client for all of them. |
 | Embeddings | `gemini-embedding-001` | 3072-dim vectors, cosine distance. Model name and dimension are configurable. |
-| LLM | `gemini-3.5-flash` | Configurable model name; temperature ≈ 0.1 for factual answers. |
+| LLM | `gemini-3.1-flash-lite`, fallbacks `gemini-3.5-flash` → `gemini-3.8-flash` | Temperature 0.1 for factual answers. The free Gemini tier often returns 503 "model overloaded", so every call (including streaming) is retried and then falls back to the next model; a request timeout of 30 s keeps the UI responsive. The lite model was chosen as primary because it was the fastest and most available (~1 s); grounded answering does not need a larger model. |
 | UI | Streamlit | Plus a minimal CLI for quick testing. |
 | Config | `.env` file (`DIAL_API_KEY`, `DIAL_ENDPOINT`, model names, Qdrant URL) | Secrets are never committed (`.env.example` only). |
 | Infrastructure | `docker-compose.yml` for Qdrant | Persistent volume for DB storage. |
@@ -204,8 +204,8 @@ python scripts/ask.py "My vacuum shows E06" --compare   # CLI: RAG answer + answ
    to the UI together with the sources, similarity scores and timings.
 
 The UI also has a **"Compare with LLM without RAG"** switch that asks the same model the same
-question without context. For example, for *"My vacuum shows E06"* the plain LLM invents a "suction
-fan motor failure", while the RAG answer correctly says "LiDAR sensor blocked" and cites the error
+question without context. For example, for *"My vacuum shows E06"* the plain LLM invents a cause (in
+different runs "suction fan motor failure" or "brush roll obstruction"), while the RAG answer correctly says "LiDAR sensor blocked" and cites the error
 code table.
 
 ### Retrieval quality
@@ -268,5 +268,7 @@ to the grounding instructions of the LLM prompt.
   like "E06" rely on the context header included in each chunk.
 * **Context window budget.** Only top-*k* chunks (default 5) are sent to the LLM, so questions that
   need information spread across many documents may get incomplete answers.
-* **External dependency.** Embedding and LLM calls require network access to DIAL and a valid API key.
+* **External dependency.** Embedding and LLM calls require network access to the provider (Gemini by default) and a valid API key. Free-tier
+  quotas and temporary model overload can slow down or fail requests; retries and fallback models
+  mitigate but cannot fully remove this.
 * Not a production system: no authentication, no conversation storage, no monitoring.

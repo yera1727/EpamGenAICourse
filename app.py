@@ -8,6 +8,7 @@ from __future__ import annotations
 import streamlit as st
 
 from orbitra_rag.config import get_settings
+from orbitra_rag.llm import LLMUnavailableError
 from orbitra_rag.providers import ConfigurationError
 from orbitra_rag.rag import RAGPipeline
 
@@ -89,6 +90,7 @@ with st.sidebar:
         f"Provider: **{settings.provider}**  \n"
         f"Embeddings: `{settings.embedding_model}` ({settings.embedding_dim} dims)  \n"
         f"LLM: `{settings.chat_model}`  \n"
+        f"Fallback LLMs: {', '.join(f'`{m}`' for m in settings.chat_fallback_models) or 'none'}  \n"
         f"Vector DB: Qdrant @ {settings.qdrant_url}"
     )
 
@@ -127,6 +129,7 @@ if question:
                 )
             # 4. question + retrieved chunks in one prompt -> LLM, answer streamed to the UI
             answer = st.write_stream(stream)
+            rag_model = pipeline.llm.last_model  # capture before the baseline call may change it
 
             baseline = None
             if compare:
@@ -135,7 +138,7 @@ if question:
 
             meta = (
                 f"embedding {timings['embedding_s']:.2f}s · vector search {timings['search_s'] * 1000:.0f} ms · "
-                f"filter: {PRODUCTS[product_label] or 'none'} · top-k: {top_k}"
+                f"LLM: {rag_model} · filter: {PRODUCTS[product_label] or 'none'} · top-k: {top_k}"
             )
             # The streamed text is already on screen; render only the extras here.
             if show_sources:
@@ -152,5 +155,7 @@ if question:
                     "meta": meta,
                 }
             )
+        except LLMUnavailableError as exc:
+            st.warning(f"⏳ {exc}")
         except Exception as exc:  # noqa: BLE001
             st.error(f"Something went wrong: {exc}")

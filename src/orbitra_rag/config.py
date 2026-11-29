@@ -41,6 +41,8 @@ class Settings:
     embedding_batch_size: int
 
     chat_model: str
+    chat_fallback_models: tuple[str, ...]
+    request_timeout_s: float
 
     qdrant_url: str
     qdrant_collection: str
@@ -61,7 +63,11 @@ def get_settings() -> Settings:
         embedding_dim=int(_env("EMBEDDING_DIM", "3072")),
         embedding_send_dimensions=_env_bool("EMBEDDING_SEND_DIMENSIONS", False),
         embedding_batch_size=int(_env("EMBEDDING_BATCH_SIZE", "64")),
-        chat_model=_env("CHAT_MODEL", "gemini-3.5-flash"),
+        chat_model=_env("CHAT_MODEL", "gemini-3.1-flash-lite"),
+        chat_fallback_models=tuple(
+            m.strip() for m in _env("CHAT_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.8-flash").split(",") if m.strip()
+        ),
+        request_timeout_s=float(_env("REQUEST_TIMEOUT_S", "30")),
         qdrant_url=_env("QDRANT_URL", "http://localhost:6333"),
         qdrant_collection=_env("QDRANT_COLLECTION", "orbitra_kb"),
     )
