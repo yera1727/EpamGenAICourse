@@ -2,9 +2,6 @@
 
 > Practical task: *Development of RAG-based AI system* (EPAM Gen AI course, module 03).
 
-**Demo video:** _link will be added here after the final step_ — `TODO`
-
----
 
 ## 1. Main idea
 
