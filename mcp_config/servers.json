@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "weather": {
+      "description": "Open-Meteo weather (geocoding, current conditions, 16-day forecast). No API key.",
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_config/weather_server.py"],
+      "timeout_seconds": 20
+    },
+    "news": {
+      "description": "Keyless news: BBC / Bing News / Google News RSS (optional TheNews API if THENEWS_API_TOKEN is set).",
+      "transport": "stdio",
+      "command": "python",
+      "args": ["mcp_config/news_server.py"],
+      "timeout_seconds": 25
+    }
+  }
+}
