@@ -9,3 +9,4 @@ qdrant_storage/
 .idea/
 .vscode/
 *.egg-info/
+.cache/

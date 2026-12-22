@@ -33,6 +33,7 @@ class RAGResult:
     hits: list[SearchHit]
     timings: dict[str, float] = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=dict)
+    model: str = ""
 
 
 def format_context(hits: list[SearchHit]) -> str:
@@ -96,7 +97,9 @@ class RAGPipeline:
         hits, timings = self.retrieve(question, product_id, top_k)
         response: ChatResponse = self.llm.chat(self.build_messages(question, hits))
         timings["llm_s"] = response.latency_s
-        return RAGResult(question=question, answer=response.text, hits=hits, timings=timings, usage=response.usage)
+        return RAGResult(
+            question=question, answer=response.text, hits=hits, timings=timings, usage=response.usage, model=response.model
+        )
 
     def stream_answer(
         self, question: str, product_id: str | None = None, top_k: int | None = None

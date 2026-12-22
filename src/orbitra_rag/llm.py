@@ -64,10 +64,13 @@ class LLMClient:
         temperature: float = 0.1,
         max_tokens: int | None = None,
         attempts_per_model: int = 2,
+        models: list[str] | None = None,
     ) -> None:
         self.settings = settings or get_settings()
-        self.model = self.settings.chat_model
-        self.models = list(dict.fromkeys([self.model, *self.settings.chat_fallback_models]))
+        # `models` overrides the configured primary + fallback chain (used e.g. by the eval judge)
+        chain = models or [self.settings.chat_model, *self.settings.chat_fallback_models]
+        self.model = chain[0]
+        self.models = list(dict.fromkeys(chain))
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.attempts_per_model = attempts_per_model
