@@ -93,5 +93,34 @@ class QueryRewriteTest(unittest.TestCase):
         self.assertEqual(embedder.queries, ["E06?"])
 
 
+class FakeReranker:
+    """Relevance = 0.9 for chunks mentioning a word of the query, else 0.1."""
+
+    def score(self, query, texts):
+        words = {w.lower().strip("?") for w in query.split()}
+        return [0.9 if words & {w.lower().strip(".") for w in t.split()} else 0.1 for t in texts]
+
+
+class RerankTest(unittest.TestCase):
+    def test_select_context_bounds(self):
+        from orbitra_rag.rerank import select_context
+
+        scored = [(chunk_hit("codes#c4"), 0.2), (chunk_hit("codes#e06"), 0.95), (chunk_hit("warranty#filters"), 0.7)]
+        ids = lambda xs: [h.payload["chunk_id"] for h, _ in xs]
+        self.assertEqual(ids(select_context(scored, 0.5, 1, 5)), ["codes#e06", "warranty#filters"])
+        self.assertEqual(ids(select_context(scored, 0.5, 1, 1)), ["codes#e06"])
+        self.assertEqual(ids(select_context(scored, 0.99, 1, 5)), ["codes#e06"])  # min_k keeps the best one
+        self.assertEqual(ids(select_context(scored, 0.0, 1, 5, relative=0.5)), ["codes#e06", "warranty#filters"])
+        self.assertEqual(len(select_context(scored, 0.0, 1, 5, relative=0.1)), 3)
+
+    def test_pipeline_reorders_and_cuts(self):
+        from orbitra_rag.rerank import RerankRAGPipeline
+
+        rag = RerankRAGPipeline(embedder=FakeEmbedder(), store=FakeStore(), llm=FakeLLM(""), reranker=FakeReranker(), threshold=0.5, relative=0.0)
+        hits, timings = rag.retrieve("LiDAR blocked?")
+        self.assertEqual([h.payload["chunk_id"] for h in hits], ["codes#e06"])
+        self.assertIn("rerank_s", timings)
+
+
 if __name__ == "__main__":
     unittest.main()

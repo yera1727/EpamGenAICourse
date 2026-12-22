@@ -29,6 +29,8 @@ def headline(summary: dict) -> dict:
     return {
         "M1 context hit@5": retr.get("hit@5"),
         "MRR@5": retr.get("mrr"),
+        "M3 context precision": retr.get("ctx_precision"),
+        "chunks sent": retr.get("ctx_n"),
         "M2 answer pass rate": e2e.get("pass_rate"),
         "mean correctness": e2e.get("correctness"),
         "faithfulness": e2e.get("faithfulness"),
@@ -61,14 +63,15 @@ def render_run(summary: dict, e2e_records: list[dict] | None) -> str:
         for mode, title in (("none", "No product filter (default UI)"), ("product", "With product filter")):
             if mode not in retr:
                 continue
-            lines += [f"**{title}**", "", "| Condition | n | hit@1 | hit@3 | hit@5 | recall@5 | MRR@5 |", "|---|---|---|---|---|---|---|"]
+            lines += [f"**{title}**", "", "| Condition | n | hit@1 | hit@3 | hit@5 | recall@5 | MRR@5 | chunks sent | context precision | context recall |", "|---|---|---|---|---|---|---|---|---|---|"]
             for cond in COND_ORDER:
                 m = retr[mode].get(cond)
                 if m:
                     name = f"**{cond}**" if cond == "ALL" else cond
                     lines.append(
                         f"| {name} | {m['n']} | {_pct(m['hit@1'])} | {_pct(m['hit@3'])} | {_pct(m['hit@5'])} "
-                        f"| {_pct(m['recall@5'])} | {_num(m['mrr'], '.3f')} |"
+                        f"| {_pct(m['recall@5'])} | {_num(m['mrr'], '.3f')} | {_num(m.get('ctx_n'))} "
+                        f"| {_pct(m.get('ctx_precision'))} | {_pct(m.get('ctx_recall'))} |"
                     )
             lines.append("")
 
@@ -111,12 +114,14 @@ def write_run(run: str, config: dict, summary_parts: dict, records: dict[str, li
     run_dir.mkdir(parents=True, exist_ok=True)
     summary_path = run_dir / "summary.json"
     previous = json.loads(summary_path.read_text("utf-8")) if summary_path.exists() else {}
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
     summary = {
         **previous,
         **summary_parts,
         "run": run,
         "config": config,
-        "finished": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "created": previous.get("created", previous.get("finished", now)),  # history order = first run
+        "finished": now,
     }
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), "utf-8")
     for stage, recs in records.items():
@@ -137,7 +142,7 @@ def write_history() -> Path:
     runs = []
     for path in sorted(RUNS_DIR.glob("*/summary.json")):
         s = json.loads(path.read_text("utf-8"))
-        runs.append((s.get("finished", ""), s["run"], headline(s)))
+        runs.append((s.get("created", s.get("finished", "")), s["run"], headline(s)))
     runs.sort()
     keys = list(headline({}).keys())
     lines = [
@@ -154,7 +159,7 @@ def write_history() -> Path:
             v = h[k]
             if k.startswith("latency"):
                 cells.append(_num(v) + (" s" if v == v and v is not None else ""))
-            elif k in ("MRR@5", "mean correctness", "LLM calls/answer"):
+            elif k in ("MRR@5", "mean correctness", "LLM calls/answer", "chunks sent"):
                 cells.append(_num(v))
             elif k == "tokens/answer":
                 cells.append(_num(v, ".0f"))

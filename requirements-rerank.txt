@@ -1,0 +1,4 @@
+# Optional: local cross-encoder re-ranking (iteration 3, src/orbitra_rag/rerank.py).
+# CPU build of torch:  pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.16
+sentence-transformers>=6.3

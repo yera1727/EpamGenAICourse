@@ -97,5 +97,20 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(all_["llm_calls_avg"], 1)
 
 
+class ContextMetricsTest(unittest.TestCase):
+    def test_context_precision_recall(self):
+        m = retrieval_metrics(["g1", "x"], ["g1", "g2"])
+        self.assertEqual((m["ctx_n"], m["ctx_precision"], m["ctx_recall"], m["ctx_hit"]), (2.0, 0.5, 0.5, 1.0))
+
+    def test_bootstrap(self):
+        from orbitra_rag.evaluation.metrics import bootstrap_ci, paired_bootstrap_relative
+
+        lo, hi = bootstrap_ci([[1.0], [0.0], [1.0], [1.0]])
+        self.assertTrue(0.0 <= lo <= 0.75 <= hi <= 1.0)
+        point, lo, hi = paired_bootstrap_relative({"a": [0.2], "b": [0.4]}, {"a": [0.4], "b": [0.8]})
+        self.assertAlmostEqual(point, 1.0)
+        self.assertAlmostEqual(lo, 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

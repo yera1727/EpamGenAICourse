@@ -1,6 +1,9 @@
 # Orbitra Assist — RAG-based Customer Support Assistant
 
 > Practical task: *Development of RAG-based AI system* (EPAM Gen AI course, module 03).
+>
+> **Module 04 (Advanced RAG):** metrics, automated evaluation and three enhancement iterations are
+> described in [REPORT.md](REPORT.md); see also [section 9](#9-advanced-rag-evaluation-and-enhancements-module-04).
 
 
 ## 1. Main idea
@@ -269,3 +272,32 @@ to the grounding instructions of the LLM prompt.
   quotas and temporary model overload can slow down or fail requests; retries and fallback models
   mitigate but cannot fully remove this.
 * Not a production system: no authentication, no conversation storage, no monitoring.
+
+
+## 9. Advanced RAG: evaluation and enhancements (module 04)
+
+The full research log (metrics, test conditions, baseline, iterations, conclusions) is in
+[REPORT.md](REPORT.md). The headline metrics of every run are in [reports/history.md](reports/history.md).
+
+**Automated evaluation.** 30 golden questions (with chunk-level gold labels) × 5 query conditions
+(clean, noisy, typos, colloquial, Russian) = 150 cases. The harness measures retrieval (hit@k, recall,
+MRR, context precision, with and without product filter) and end-to-end quality (LLM judge: correctness
+0–5, faithfulness, refusals), latency, tokens and LLM calls. Embedding, LLM and reranker calls are cached
+in `.cache/eval/`.
+
+```powershell
+python scripts/run_eval.py --run my-run                         # retrieval + end-to-end, default pipeline
+python scripts/run_eval.py --run my-run --stage retrieval       # retrieval only (no LLM calls)
+python scripts/run_eval.py --run my-run --pipeline rerank       # final configuration (needs requirements-rerank.txt)
+python scripts/run_eval.py --run test --conditions clean,ru --questions q01,q08 --rpm 10
+python -m unittest discover -s tests -v                         # offline unit tests
+```
+
+Pipeline variants (`--pipeline`): `baseline` (module 03), `prompt-v2` (iteration 1), `hybrid-bm25`,
+`rewrite-replace`, `rewrite-fuse` (iteration 2, rejected), `prompt-v3`, `rerank` (iteration 3, final).
+
+**Result.** The final configuration (dense top-10 → local cross-encoder `BAAI/bge-reranker-v2-m3` →
+adaptive 1–5 chunks → prompt v3) raised context precision from 30.2% to 50.9% (+68%) at equal or better
+recall, and the answer pass rate from 96.7% to 100%, with faithfulness and out-of-scope refusal at 100%.
+The reranker is optional (`pip install -r requirements-rerank.txt`, CPU torch); the Streamlit UI still
+uses dense retrieval with prompt v3.

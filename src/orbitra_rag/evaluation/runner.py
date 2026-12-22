@@ -75,6 +75,10 @@ def summarize_retrieval(records: list[dict]) -> dict:
                 **{f"hit@{k}": mean(r[f"hit@{k}"] for r in rs) for k in KS},
                 f"recall@{max(KS)}": mean(r[f"recall@{max(KS)}"] for r in rs),
                 "mrr": mean(r["rr"] for r in rs),
+                "ctx_precision": mean(r["ctx_precision"] for r in rs),
+                "ctx_recall": mean(r["ctx_recall"] for r in rs),
+                "ctx_hit": mean(r["ctx_hit"] for r in rs),
+                "ctx_n": mean(r["ctx_n"] for r in rs),
             }
             for cond, rs in groups.items()
         }
@@ -116,8 +120,10 @@ def run_e2e(pipeline, judge_llm, cases: list[EvalCase], top_k: int = 5) -> Stage
         )
         if getattr(pipeline, "last_rewrite", ""):
             rec["rewritten_query"] = pipeline.last_rewrite
+        rec["ctx_n"] = len(ids)
         if q.answerable:
             rec["context_hit"] = bool(set(ids) & set(q.expected_chunks))
+            rec["ctx_precision"] = len(set(ids) & set(q.expected_chunks)) / len(ids) if ids else 0.0
         try:
             verdict = judge_answer(judge_llm, q.question, q.expected_answer, format_context(result.hits), result.answer)
             rec.update(verdict, passed=verdict["correctness"] >= PASS_SCORE)
@@ -152,6 +158,8 @@ def summarize_e2e(records: list[dict]) -> dict:
             "oos_refusal": mean(r["refused"] for r in oos),
             "false_refusal": mean(r["refused"] for r in ans),
             "context_hit@5": mean(r["context_hit"] for r in ans),
+            "ctx_precision": mean(r["ctx_precision"] for r in ans if "ctx_precision" in r),
+            "ctx_n": mean(r["ctx_n"] for r in ok if "ctx_n" in r),
             "latency_p50": percentile([r["latency_s"] for r in ok], 50),
             "latency_p95": percentile([r["latency_s"] for r in ok], 95),
             "tokens_avg": mean(r["tokens"] for r in ok),

@@ -46,6 +46,9 @@ PIPELINES = {
     "hybrid-bm25": {"system_prompt": "v2", "retriever": "hybrid", "candidates": 30, "rrf_k": 10, "bm25_weight": 0.3},
     "rewrite-replace": {"system_prompt": "v2", "retriever": "rewrite", "mode": "replace"},
     "rewrite-fuse": {"system_prompt": "v2", "retriever": "rewrite", "mode": "fuse"},
+    # iteration 3: prompt v3 + cross-encoder re-ranking with adaptive context size
+    "prompt-v3": {"system_prompt": "v3"},
+    "rerank": {"system_prompt": "v3", "retriever": "rerank", "candidates": 10, "threshold": 0.0, "relative": 0.02, "min_k": 1, "max_k": 5},
 }
 
 
@@ -65,6 +68,11 @@ def build_pipeline(name: str, embedder, llm, top_k: int):
         return HybridRAGPipeline(**common, **opts)
     if retriever == "rewrite":
         return QueryRewritePipeline(**common, **opts)
+    if retriever == "rerank":
+        from orbitra_rag.evaluation.cache import CachedReranker
+        from orbitra_rag.rerank import RerankRAGPipeline
+
+        return RerankRAGPipeline(**common, reranker=CachedReranker(), **opts)
     return rag.RAGPipeline(**common)
 
 
@@ -78,6 +86,7 @@ def main() -> int:
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--rpm", type=float, default=0, help="max LLM requests per minute (0 = no throttle)")
     parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--threshold", type=float, default=None, help="override the reranker threshold")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -102,6 +111,8 @@ def main() -> int:
         print(f"Configuration error: {exc}")
         return 1
 
+    if args.threshold is not None:
+        PIPELINES[args.pipeline]["threshold"] = args.threshold
     pipeline = build_pipeline(args.pipeline, embedder, llm, args.top_k)
     config = {
         "pipeline": args.pipeline,

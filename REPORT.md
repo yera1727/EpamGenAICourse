@@ -51,6 +51,11 @@ metrics from the course material, these metrics were considered:
 
 Two metrics are selected as the **targets to improve**; the rest are **guardrails** that must not degrade.
 
+> *Update after the baseline (§2.4) and iteration 2 (§4.5):* both metrics turned out to be saturated
+> on this system (99.3% and 96.7% in the baseline), so they became guardrails. The improvement target
+> of iteration 3 is **M3, context precision at constant recall** (§5.1). It is listed in §1.2 and was
+> measured from the baseline on.
+
 **M1 — Robust context hit@5 (RAG subsystem metric).**
 Share of answerable questions for which at least one gold chunk (a chunk that contains the expected
 answer) is among the 5 chunks sent to the LLM, averaged over all five query conditions (§1.4), with
@@ -472,3 +477,252 @@ iteration 1 — and has to be fixed in the prompt before a smaller context can b
   that you have no information about it; never state that it does not exist or is not offered"), then
   re-evaluate at top-5 (must keep M2 = 100%, out-of-scope refusal = 100%) and at top-3 (to win back the
   token cost).
+
+---
+
+## Part 5. Iteration 3 — cross-encoder re-ranking with adaptive context size
+
+### 5.1 Why the target metric changes, and to which metric
+
+The task asks to raise one truly valuable metric by at least 30% above normal fluctuations. The
+baseline made it clear that the two kick-off metrics cannot show that on this system: M1 (context
+hit@5) was 99.3% and M2 (answer pass rate) 96.7%, so even a perfect system could raise them by only
+0.7% and 3.4% relatively. Iteration 1 used up that headroom (M2 = 100%). Iteration 2 confirmed it with
+three candidates that moved nothing measurable. Saturated metrics are kept as **guardrails**. The
+improvement target has to be a metric that (a) matters for the business, (b) has real headroom and
+(c) can be measured with low noise.
+
+**M3 — context precision at constant recall** meets all three:
+
+* *Definition.* For each answerable case: the share of the chunks actually sent to the LLM that are
+  gold chunks (they contain the answer), averaged over 135 answerable cases (27 questions × 5
+  conditions), no product filter. The kick-off defined it as a diagnostic (§1.2); the baseline measured
+  it at **30.2%**: on average 3.5 of the 5 chunks sent are irrelevant.
+* *Valuable.* Every irrelevant chunk is paid for in tokens on every question and adds latency. It also
+  distracts the generator: iteration 2 showed that the *composition* of the context changes behaviour
+  (the dishwasher case), and the course material lists noisy context and "lost in the middle" as the
+  classic causes of wrong RAG answers.
+* *Cannot be gamed.* Precision alone rises trivially by sending fewer chunks: dense top-3 gives 48.9%
+  (+62%), but it loses answers (hit 98.5%, recall 91.5%, and in iteration 2 the end-to-end guardrails
+  broke). So M3 counts **only if context hit stays ≥ 99.3% and context recall ≥ 93.7%** (baseline
+  values), and the end-to-end guardrails hold: M2 = 100%, faithfulness and out-of-scope refusal = 100%.
+* *Low noise.* Retrieval and re-ranking are deterministic (embeddings and reranker scores are fixed, so
+  a re-run gives identical numbers). The only "normal fluctuation" is the choice of questions, so
+  significance is estimated with a cluster bootstrap over questions (the 5 variants of a question form
+  one cluster, because they are not independent).
+
+**Goal: M3 ≥ 39.3% (+30%) with hit ≥ 99.3%, recall ≥ 93.7%, and the lower bound of the 95% CI of the
+relative gain above +30%.**
+
+### 5.2 Choice of technique
+
+Iteration 2 explains *why* cheaper options fail. Dense retrieval already finds the answer (hit@5
+99.3%), but a bi-encoder scores the query and each chunk **separately**, so it cannot tell "the E06 row"
+from "the E01 row" well enough to order them or decide how many are needed. A fixed k is the same for
+"what does C4 mean" (one row is enough) and "is my battery covered after 18 months" (two policy sections
+are needed). Two things are needed together:
+
+1. **A relevance judgement that reads the query and the chunk jointly.** That is a cross-encoder
+   re-ranker (two-stage retrieval: cheap recall by the vector DB, precise scoring of the top
+   candidates). Here it is `BAAI/bge-reranker-v2-m3`: multilingual, so it works for the Russian queries,
+   which BM25 could not handle in iteration 2. It runs **locally** (`sentence-transformers`, CPU), so it
+   uses no LLM API quota, which was the bottleneck in iteration 2.
+2. **An adaptive context size** instead of a fixed top-k. A chunk is sent only if its reranker score is
+   at least 2% of the best score (relative cut-off), at least 1 and at most 5 chunks. The relative cut
+   adapts to the query: a confident match (score 0.93) drops weak candidates (0.025), and for a hard
+   query, where all scores are low, several candidates are kept.
+
+Implementation: `src/orbitra_rag/rerank.py` (`RerankRAGPipeline`, `select_context`), reranker scores
+cached in `.cache/eval/rerank.jsonl` by `CachedReranker`. Pipeline `rerank`: dense top-10 candidates →
+rerank → cut-off; generation uses prompt v3 (§5.5). Optional dependencies are in
+`requirements-rerank.txt`.
+
+### 5.3 Choosing the parameters without fitting the test set
+
+The cut-off and the number of candidates were chosen on **half of the questions** (odd ids, 14
+questions × 5 conditions). The rule: maximal precision, provided hit and recall are not below dense top-5
+on that half. The other half (even ids, 13 questions) was used only to check the choice.
+
+| Variant (no filter) | Tune half: hit / recall / precision | Held-out half: hit / recall / precision | Chunks sent |
+|---|---|---|---|
+| dense top-5 (baseline) | 98.6% / 95.0% / 32.6% | 100% / 92.3% / 27.7% | 5.00 |
+| dense top-3 | 97.1% / 92.6% / 52.9% | 100% / 90.3% / 44.6% | 3.00 |
+| rerank, fixed top-5 | 98.6% / 97.9% / 33.4% | 100% / 97.7% / 29.8% | 5.00 |
+| rerank, absolute threshold 0.5 | 97.1% / 79.5% / 92.8% | 90.8% / 78.5% / 84.2% | 1.44 |
+| rerank, absolute threshold 0.02 | 97.1% / 92.9% / 68.9% | 93.8% / 91.0% / 53.2% | 2.93 |
+| rerank, relative 0.05 | 97.1% / 95.2% / 67.1% | 100% / 95.6% / 56.8% | 3.03 |
+| rerank 20 candidates, relative 0.02 | 98.6% / 97.9% / 56.8% | 100% / 97.2% / 42.8% | 3.73 |
+| **rerank 10 candidates, relative 0.02 (chosen)** | **100% / 98.6% / 57.7%** | **100% / 92.6% / 43.5%** | **3.58** |
+
+Absolute thresholds always lose hits. Some queries get low scores even for the right chunk (colloquial
+paraphrases), so a fixed probability cut throws them away. The relative cut avoids that. 10 instead of
+20 candidates was chosen on the tune half as well, and it halves the reranker cost (latency, §5.6).
+
+### 5.4 Result on the target metric (run `iter3-rerank`, retrieval stage, all 135 answerable cases)
+
+| Condition | dense top-5: precision / recall / hit | rerank: precision / recall / hit | chunks sent |
+|---|---|---|---|
+| clean | 30.4% / 94.4% / 100% | 49.0% / 96.3% / 100% | 3.59 |
+| noisy | 30.4% / 94.4% / 100% | 58.9% / 96.3% / 100% | 3.19 |
+| typos | 30.4% / 94.4% / 100% | 47.1% / 96.3% / 100% | 3.78 |
+| colloquial | 29.6% / 90.7% / 96.3% | 43.2% / 91.4% / 100% | 3.93 |
+| ru | 30.4% / 94.4% / 100% | 56.1% / 98.1% / 100% | 3.41 |
+| **ALL** | **30.2% / 93.7% / 99.3%** | **50.9% / 95.7% / 100%** | **3.58** |
+
+The gain is largest under `noisy` (+94% relative): the greeting and the story pull the dense ranking
+toward unrelated chunks, and the cross-encoder, reading query and chunk together, ignores them. It is
+smallest under `colloquial` (+46%), where even the cross-encoder is less sure and the relative cut keeps
+more candidates.
+
+Statistical check (cluster bootstrap over the 27 questions, 5 000 resamples, 95% CI):
+
+| Metric | dense top-5 | rerank | relative change, 95% CI |
+|---|---|---|---|
+| **M3 context precision** | 30.2% [24.9, 36.1] | **50.9%** [42.9, 59.6] | **+68.3%**, CI [+45.8%, +96.8%] |
+| M3, held-out half only (13 questions) | 27.7% | 43.5% | +57.1%, CI [+30.5%, +95.1%] |
+| M3, tune half (14 questions) | 32.6% | 57.7% | +77.1%, CI [+42.4%, +122.0%] |
+| context recall (guardrail) | 93.7% | 95.7% | +2.1%, CI [−0.8%, +6.4%] |
+| context hit (guardrail) | 99.3% | 100% | +0.7%, CI [0.0%, +2.3%] |
+| hit@1 | 89.6% | 94.1% | +5.0%, CI [−3.8%, +16.4%] |
+| MRR | 0.938 | 0.963 | +2.7%, CI [−2.7%, +9.6%] |
+
+The target is reached: precision is up **+68% relative** (30.2% → 50.9%). The lower bound of the 95%
+CI (+45.8%) is well above +30%. The gain also holds on the held-out half, which played no part in
+choosing the parameters (+57%, lower bound +30.5%). The guardrails
+did not drop, they improved: the answer is now in the context in **every** case, and recall is higher
+than with five dense chunks.
+
+The improvement is qualitative, not just a smaller k. The re-ranker uses the 10 dense candidates, so it
+can bring in a chunk that dense top-5 missed:
+
+* `q23` colloquial ("if the purifier cartridge or the robot's dust filter wears out, do you swap it for
+  free?"): dense top-5 had no gold chunk; the re-ranker puts *Warranty › What is not covered* **first**.
+  This was the only retrieval miss of the baseline, and the cause of the weak "inference from indirect
+  facts" answer in iteration 1.
+* `q27` typos ("where is the sreial number"): the gold chunk moves from rank 4 to rank 1 (score 0.96 vs
+  0.19 for the next).
+* `q08` clean ("coffee machine shows C4"): 2 chunks sent instead of 5: the C4 row (0.93) and the FAQ
+  about the water tank (0.62). Three unrelated error-code rows are no longer paid for.
+* `q01` noisy: the E06 row (0.93) and the firmware note that fixed false E06 alarms (0.34) are both gold
+  and now ranks 1–2. Dense ranked four other error-code rows above the firmware note.
+
+### 5.5 Prompt v3 (guardrail fix from iteration 2)
+
+`SYSTEM_PROMPT_V3` keeps the grounded-reasoning rule of v2 and adds two rules. First, **missing
+information is not a fact**: if the documents do not mention a product, feature, service, price, date
+or policy, the assistant says it has no information and must not conclude that it does not exist or is
+not offered. Second, the product list in the system prompt is explicitly *not a complete catalogue*
+(the model had used it as one to answer "no, Orbitra does not sell dishwashers"). The end-to-end run
+checks this fix and the reranker together.
+
+### 5.6 Cost of the technique
+
+* **Latency.** The cross-encoder (568M parameters) on this laptop's CPU takes about **4 s for 10
+  candidates** (7 s for 20), measured outside the cache. That is too slow for the ≤ 5 s target when
+  added to the LLM call. Production options, from cheapest: run the reranker on a GPU (tens of ms), use
+  a smaller multilingual cross-encoder, or export it to ONNX with int8 quantisation. The end-to-end
+  latency in the run reports *excludes* this time because the reranker scores come from the cache.
+* **Tokens.** Fewer chunks reduce prompt tokens on answerable questions (3.6 instead of 5 chunks
+  sent).
+* **Out-of-scope questions.** For questions outside the KB all reranker scores are low (≤ 0.3, often
+  0.000), so the relative cut keeps all 5 chunks. A low *absolute* best score is a strong "no relevant
+  documents" signal that could later be used to answer such questions without calling the LLM. It is
+  not used yet.
+* No extra LLM calls and no API quota.
+
+### 5.7 End-to-end check (run `iter3-rerank`, all 150 cases)
+
+The run was completed with a third API project after the second one hit the daily quota. 58 cases came
+from the cache; the configuration was identical. All 150 answers were generated by the primary model
+`gemini-3.1-flash-lite` (no fallbacks this time).
+
+| Metric (all 150 cases) | baseline | iter1 (v2, dense top-5) | iter2-topk3 (rejected) | **iter3 (v3, rerank)** |
+|---|---|---|---|---|
+| M2 answer pass rate | 96.7% | 100% | 98.0% | **100%** |
+| mean correctness (0–5) | 4.83 | 4.93 | 4.85 | **4.93** |
+| faithfulness | 100% | 100% | 98.0% | **100%** |
+| out-of-scope refusal | 100% | 100% | 86.7% | **100%** |
+| false refusal | 3.7% | 0.0% | 0.7% | **0.0%** |
+| context hit (answerable) | 99.3% | 99.3% | 98.5% | **100%** |
+| **M3 context precision** | 30.2% | 30.2% | 48.9% | **50.9%** |
+| chunks sent (answerable) | 5 | 5 | 3 | 3.58 |
+| tokens / answer, answerable questions | 1 033 | 1 196 | 933 | **1 065** (−11% vs iter1) |
+| tokens / answer, out-of-scope questions | 930 | 1 077 | 813 | 1 204 |
+
+All guardrails hold, and every condition has a pass rate of 100%. Manual review:
+
+* **Prompt v3 fixed the negative-inference risk.** "Does Orbitra sell a dishwasher?" (noisy, ru):
+  "I have no information about dishwashers in the Orbitra documentation… please contact Orbitra support".
+  15 of 15 out-of-scope cases were refused correctly.
+* **`q23` colloquial is now answered for the right reason.** It cites *Warranty › What is not
+  covered* ("filters are consumables and wear parts, not covered") instead of iteration 1's inference
+  from "filters are sold in the store".
+* `q27` typos: the serial-number location is now in the context (rank 1) and answered correctly.
+* Two cases scored 4 instead of 5 (`q09` clean, `q21` colloquial; both still pass): minor omissions in
+  otherwise correct answers, within the judge's normal variation.
+
+Tokens: on answerable questions the context of 3.6 instead of 5 chunks saves about 11% compared with
+iteration 1, even though the v3 system prompt is longer. On out-of-scope questions the relative cut keeps
+all 5 chunks (§5.6), and with the longer prompt they cost more. A possible next step is to cut on a low
+*absolute* best score for those questions. The latency numbers of this run (p50 2.1 s) do not include the
+reranker (cached; about 4 s on the laptop CPU, §5.6) and are dominated by the provider, as in every run.
+
+### 5.8 Milestone conclusions of iteration 3
+
+* **Target reached.** M3 context precision went from 30.2% to 50.9% (**+68%**, 95% CI +46…+97%;
+  +57% on held-out questions), at equal-or-better recall and with all end-to-end guardrails at 100%.
+* The gain is qualitative. A cross-encoder that reads query and chunk together replaces "always the 5
+  nearest vectors" with "the chunks that actually answer the question". It fixed the only retrieval
+  miss of the baseline, and it is strongest exactly where the bi-encoder was weakest (`noisy`: +94%).
+* The price is reranker latency on CPU. That is an infrastructure question (GPU, smaller model,
+  quantisation), not a quality one.
+* **Iteration 3 is accepted** as the final configuration: dense top-10 → `bge-reranker-v2-m3` →
+  relative cut-off 0.02 (1–5 chunks) → prompt v3.
+
+---
+
+## Part 6. Final summary
+
+| | baseline (module 03) | final (iteration 3) |
+|---|---|---|
+| Retrieval | dense, fixed top-5 | dense top-10 → cross-encoder re-rank → adaptive 1–5 chunks |
+| Generation prompt | v1 ("never guess") | v3 (grounded reasoning, no conclusions from missing info) |
+| **M3 context precision** (target) | 30.2% | **50.9% (+68%)** |
+| M1 context hit | 99.3% | 100% |
+| context recall | 93.7% | 95.7% |
+| hit@1 / MRR | 89.6% / 0.938 | 94.1% / 0.963 |
+| **M2 answer pass rate** | 96.7% | **100%** |
+| false refusal | 3.7% | 0% |
+| faithfulness / out-of-scope refusal | 100% / 100% | 100% / 100% |
+| tokens / answer (answerable) | 1 033 | 1 065 |
+| LLM calls / answer | 1 | 1 |
+
+**What was learned**
+
+1. **The value of a metric depends on headroom, not only on importance.** Hit@5 and pass rate were the
+   right business metrics, but the baseline already met them. The useful finding of the baseline was
+   *where* the system still loses: in generation (false refusals) and in context quality (70% of what
+   the LLM reads is irrelevant).
+2. **Textbook techniques must be measured, not assumed.** Hybrid BM25 and query rewriting are standard
+   advanced-RAG recommendations. On a small, well-annotated KB with a strong multilingual embedding
+   model and multilingual users, they made retrieval worse or cost more than they gave. The automated
+   harness rejected them in minutes, mostly from cache.
+3. **Guardrails catch side effects that the target metric does not.** The iteration-2 top-3 experiment
+   looked like a win on tokens and precision, and only the out-of-scope refusal rate revealed a
+   hallucination risk. That led to prompt v3.
+4. **Precision without recall is easy, precision with recall needs a better relevance model.** A
+   smaller k raised precision but lost answers. The cross-encoder raised precision *and* recall.
+
+**Recommendations**
+
+* Production: run the reranker on a GPU or a quantised/smaller model to keep the reranker under ~200 ms.
+  Use the low absolute reranker score as an early "no relevant documents" signal for out-of-scope
+  questions (fewer tokens, possible answer without an LLM call).
+* Availability: the free-tier provider caused most of the latency (p95 15–20 s from time-outs and
+  fallbacks) and limited the experiments (500 requests/model/day). A paid tier or shorter time-outs with
+  earlier fallback are the cheapest latency improvement.
+* Evaluation: extend the golden set with real customer questions (especially colloquial and non-English
+  ones, the hardest conditions), and add a second judge model or periodic human review to control
+  judge bias.
+* Query rewriting (iteration 2, kept in the code) is the first candidate if real traffic is noisier than
+  this dataset.

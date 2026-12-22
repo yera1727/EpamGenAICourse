@@ -80,7 +80,7 @@ class RAGPipelineTest(unittest.TestCase):
     def test_system_prompt_version_is_configurable(self):
         from orbitra_rag.rag import SYSTEM_PROMPT_V1, SYSTEM_PROMPTS
 
-        self.assertEqual(SYSTEM_PROMPT, SYSTEM_PROMPTS["v2"])
+        self.assertEqual(SYSTEM_PROMPT, SYSTEM_PROMPTS["v3"])
         rag, _, _, llm = make_pipeline()
         rag.system_prompt = SYSTEM_PROMPT_V1
         rag.answer("What is E06?")

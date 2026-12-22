@@ -134,3 +134,29 @@ class CachedLLM:
 
     def ask(self, prompt: str, system: str | None = None) -> ChatResponse:
         return self.chat(self.inner.build_messages(prompt, system))
+
+
+class CachedReranker:
+    """Cross-encoder scores cached by (model, query, chunk text); the model is loaded only on a cache miss."""
+
+    def __init__(self, model_name: str | None = None, enabled: bool = True) -> None:
+        from ..rerank import DEFAULT_RERANK_MODEL
+
+        self.model_name = model_name or DEFAULT_RERANK_MODEL
+        self.cache = JsonlCache(CACHE_DIR / "rerank.jsonl", enabled)
+        self._inner = None
+        self.computed = 0
+
+    def score(self, query: str, texts: list[str]) -> list[float]:
+        keys = [make_key("rerank", self.model_name, query, t) for t in texts]
+        missing = [i for i, k in enumerate(keys) if self.cache.get(k) is None]
+        if missing:
+            if self._inner is None:
+                from ..rerank import CrossEncoderReranker
+
+                self._inner = CrossEncoderReranker(self.model_name)
+            scores = self._inner.score(query, [texts[i] for i in missing])
+            for i, sc in zip(missing, scores):
+                self.cache.set(keys[i], sc)
+            self.computed += len(missing)
+        return [self.cache.get(k) for k in keys]
