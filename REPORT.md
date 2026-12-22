@@ -678,6 +678,8 @@ reranker (cached; about 4 s on the laptop CPU, §5.6) and are dominated by the p
   quantisation), not a quality one.
 * **Iteration 3 is accepted** as the final configuration: dense top-10 → `bge-reranker-v2-m3` →
   relative cut-off 0.02 (1–5 chunks) → prompt v3.
+* In the Streamlit UI, prompt v3 is the default. Re-ranking is an opt-in sidebar toggle ("Re-rank with
+  cross-encoder") because of its CPU latency and its ~2 GB of optional dependencies.
 
 ---
 

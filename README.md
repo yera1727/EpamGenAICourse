@@ -299,5 +299,6 @@ Pipeline variants (`--pipeline`): `baseline` (module 03), `prompt-v2` (iteration
 **Result.** The final configuration (dense top-10 → local cross-encoder `BAAI/bge-reranker-v2-m3` →
 adaptive 1–5 chunks → prompt v3) raised context precision from 30.2% to 50.9% (+68%) at equal or better
 recall, and the answer pass rate from 96.7% to 100%, with faithfulness and out-of-scope refusal at 100%.
-The reranker is optional (`pip install -r requirements-rerank.txt`, CPU torch); the Streamlit UI still
-uses dense retrieval with prompt v3.
+The reranker is optional (`pip install -r requirements-rerank.txt`, CPU torch). In the Streamlit UI it is
+the sidebar toggle **Re-rank with cross-encoder** (off by default; the slider then sets the maximum
+number of chunks). The first use loads the model, and every answer takes about 2–4 s longer on a CPU.

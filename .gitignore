@@ -10,3 +10,4 @@ qdrant_storage/
 .vscode/
 *.egg-info/
 .cache/
+VIDEO_SCRIPT.md
