@@ -246,3 +246,86 @@ All 5 failed cases (judge verdicts reviewed manually and confirmed):
   while the reference answer covers both directions of the grind adjustment, so a correct answer
   was penalised. The variant was rewritten to keep the scope of the original question; the
   baseline above was re-measured with the fixed dataset.
+
+---
+
+## Part 3. Iteration 1 — grounded-reasoning system prompt (run `iter1-prompt-v2`)
+
+### 3.1 Choice and rationale
+
+The baseline showed that the generator, not the retriever, causes most failures: 4 of 5 failed cases
+had the right chunk in the context and failed because of a *false refusal* (§2.2). The cause is rule 3
+of the module-03 system prompt — "If the context does not contain the answer, say clearly that you do
+not have this information… **Never guess**" — which the model applied to anything that is not written
+literally: "recommended for rooms up to 45 m²" did not let it answer "is it enough for 60 m²?".
+
+A prompt change was chosen first because it targets the biggest measured loss, costs no extra LLM
+call or infrastructure, and is cheap to revert. The risk is symmetric: loosening "never guess" could
+let the model invent facts, so faithfulness and out-of-scope refusal (both 100% in the baseline) are
+the guardrails to watch.
+
+### 3.2 Enhancement
+
+`SYSTEM_PROMPT_V2` (`src/orbitra_rag/rag.py`; v1 is kept, and the evaluated variant is selected with
+`--pipeline baseline | prompt-v2`, so both stay reproducible):
+
+* **Separates reasoning from missing facts.** New rule: if the answer *follows logically* from the
+  documents — comparing the customer's number with a stated limit, applying a stated rule or period to
+  the customer's situation, combining facts from several documents — state the conclusion and cite
+  the facts it is based on; do not say information is missing when it can be derived. The refusal rule
+  now applies only when the *facts needed* are absent.
+* **Keeps the hard boundary explicit**: never invent codes, numbers, prices, dates or procedures that
+  are not in the documents.
+* **Direct answer first** (yes / no / value / action), then details, and **cover every part or
+  condition** of the question (targets incomplete answers such as the grind-setting case).
+
+Retrieval is unchanged, so the retrieval metrics are identical to the baseline by construction.
+
+### 3.3 Results
+
+| Metric (all 150 cases) | baseline | iter1-prompt-v2 | Δ |
+|---|---|---|---|
+| **M2 answer pass rate** | 96.7% | **100.0%** | **+3.3 pp** (5 → 0 failures) |
+| mean correctness (0–5) | 4.83 | 4.93 | +0.10 |
+| false refusal (answerable) | 3.7% | **0.0%** | −3.7 pp |
+| faithfulness | 100% | 100% | = |
+| out-of-scope refusal | 100% | 100% | = |
+| context hit@5 (M1 guardrail) | 99.3% | 99.3% | = |
+| tokens / answer | 1 023 | 1 185 | +16% |
+| answer length | 310 chars | 381 chars | +23% |
+| latency p50 / p95 | 0.79 / 15.1 s | 1.15 / 20.1 s | see below |
+
+Per condition the pass rate is 100% everywhere (baseline: 96.7 / 96.7 / 96.7 / 93.3 / 100% for
+clean / noisy / typos / colloquial / ru). Case-level comparison: 7 cases improved (all four `q15`,
+`q23` colloquial, `q09` clean, `q11` noisy), **no case got worse**.
+
+Manual review of the changed cases:
+
+* `q15` (all conditions) — now: "No, the AirPure A5 is not recommended for a 60 m² living room. It is
+  designed for rooms up to 45 m² [1][2][3]; 60 m² exceeds this limit." Exactly the intended behaviour.
+* Out-of-scope questions are still refused in all 15 cases ("I do not have information regarding
+  whether Orbitra sells a dishwasher…"): the looser rule did not cause invention.
+* `q23` colloquial — **passed, but for a weak reason.** Retrieval still misses *Warranty › What is
+  not covered*; the model concluded "no free replacement" from the fact that filters are sold in the
+  store. The conclusion happens to be right, but it rests on an indirect premise. This is the risk
+  side of the new rule, and it is a retrieval problem the prompt cannot solve.
+
+Cost and latency: tokens grew by 16% (+~150 prompt tokens for the longer rules, +23% longer answers
+because of the "direct answer first, then details" structure). Latency grew too, but this run took
+place during heavy provider overload (frequent time-outs of the primary model and 429/503 on the
+fallbacks; 6.7% of requests needed an outage retry, which is what "LLM calls/answer 1.07" shows), so
+the latency difference is dominated by infrastructure and is not attributable to the prompt; only the
+longer output (~+70 chars ≈ +20 output tokens) adds real generation time, well under 0.1 s.
+
+### 3.4 Milestone conclusions
+
+* **Iteration 1 is accepted**: M2 reached 100% on the golden set with no regressions and with the
+  hallucination guardrails intact, at the price of +16% tokens.
+* **M2 is now saturated on this dataset** and can no longer discriminate between variants; it remains
+  a regression guardrail. Remaining real weaknesses are on the retrieval side:
+  the `q23` colloquial miss (answered only by indirect inference), hit@1 of 81.5% under `noisy`, and
+  a context precision of 30% — 70% of the context the LLM pays for is irrelevant.
+* **Next iteration — retrieval ranking and cost**: hybrid dense + BM25 search with reciprocal rank
+  fusion. Target: hit@1 / MRR@5 ↑ (especially `noisy`, `colloquial`), with M1 ≥ 99.3% and M2 = 100%
+  as guardrails; then evaluate whether a sharper ranking allows top-k = 3 to win back the token cost
+  of iteration 1.

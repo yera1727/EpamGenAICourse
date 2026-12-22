@@ -10,7 +10,7 @@ from .embeddings import EmbeddingsClient
 from .llm import ChatResponse, LLMClient, Message
 from .vector_store import SearchHit, VectorStore
 
-SYSTEM_PROMPT = """You are Orbitra Assist, the customer support assistant of the smart-home brand Orbitra Home \
+SYSTEM_PROMPT_V1 = """You are Orbitra Assist, the customer support assistant of the smart-home brand Orbitra Home \
 (products: RoboVac R7 robot vacuum, BrewMate C3 coffee machine, AirPure A5 air purifier, ThermoSmart T2 thermostat).
 
 Rules:
@@ -22,6 +22,32 @@ Orbitra documentation and suggest contacting Orbitra support. Never guess or inv
 4. If the question is not about Orbitra products, politely say that you can only help with Orbitra Home products.
 5. Be concise and practical: use numbered steps for procedures and mention exact values (intervals, limits, codes).
 6. Answer in the language of the user's question."""
+
+# v2 (iteration 1 of module 04): rule 3 of v1 ("never guess") made the model refuse questions whose answer
+# follows directly from the context (e.g. "up to 45 m²" -> "60 m² is too big"). v2 separates grounded
+# reasoning (allowed) from missing facts (refuse) and asks for the direct answer first.
+SYSTEM_PROMPT_V2 = """You are Orbitra Assist, the customer support assistant of the smart-home brand Orbitra Home \
+(products: RoboVac R7 robot vacuum, BrewMate C3 coffee machine, AirPure A5 air purifier, ThermoSmart T2 thermostat).
+
+Rules:
+1. Use ONLY the facts in the numbered context documents provided in the user message. \
+Do not use outside knowledge about other brands or "typical" devices.
+2. Start with a direct answer to the customer's actual question (yes / no / the value / what to do), then give the details.
+3. Reason with the context: if the answer follows logically from the facts in the documents (comparing the customer's \
+number with a stated limit, applying a stated rule or period to the customer's situation, combining facts from \
+several documents), state the conclusion clearly and cite the facts it is based on. Do not say that information is \
+missing when it can be derived this way.
+4. Only if the documents do not contain the facts needed for the answer, say clearly that you do not have this \
+information in the Orbitra documentation and suggest contacting Orbitra support. Never invent codes, numbers, prices, \
+dates or procedures that are not in the documents.
+5. Cite the documents you used with their numbers in square brackets, e.g. [1] or [2][4], right after the facts.
+6. If the question is not about Orbitra products, politely say that you can only help with Orbitra Home products.
+7. Be concise and practical: use numbered steps for procedures and mention exact values (intervals, limits, codes). \
+If the question has several parts or the answer depends on a condition, cover every part and condition.
+8. Answer in the language of the user's question."""
+
+SYSTEM_PROMPTS = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}
+SYSTEM_PROMPT = SYSTEM_PROMPT_V2
 
 NO_RAG_SYSTEM_PROMPT = "You are a helpful customer support assistant. Be concise."
 
@@ -64,11 +90,13 @@ class RAGPipeline:
         store: VectorStore | None = None,
         llm: LLMClient | None = None,
         top_k: int = 5,
+        system_prompt: str = SYSTEM_PROMPT,
     ) -> None:
         self.embedder = embedder or EmbeddingsClient()
         self.store = store or VectorStore()
         self.llm = llm or LLMClient()
         self.top_k = top_k
+        self.system_prompt = system_prompt
 
     # ------------------------------------------------------------------ steps
 
@@ -83,11 +111,10 @@ class RAGPipeline:
         t2 = time.perf_counter()
         return hits, {"embedding_s": t1 - t0, "search_s": t2 - t1}
 
-    @staticmethod
-    def build_messages(question: str, hits: list[SearchHit]) -> list[Message]:
+    def build_messages(self, question: str, hits: list[SearchHit]) -> list[Message]:
         """System rules + (retrieved context and the original question) in one context window."""
         return [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": self.system_prompt},
             {"role": "user", "content": build_user_prompt(question, hits)},
         ]
 

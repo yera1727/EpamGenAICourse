@@ -36,7 +36,11 @@ from orbitra_rag.llm import LLMClient
 from orbitra_rag.providers import ConfigurationError
 from orbitra_rag.vector_store import VectorStore
 
-PIPELINES = ("baseline",)
+# name -> pipeline options; every evaluated variant stays reproducible
+PIPELINES = {
+    "baseline": {"system_prompt": "v1"},
+    "prompt-v2": {"system_prompt": "v2"},
+}
 
 
 def patient(llm: LLMClient) -> LLMClient:
@@ -46,15 +50,16 @@ def patient(llm: LLMClient) -> LLMClient:
 
 
 def build_pipeline(name: str, embedder, llm, top_k: int):
-    if name == "baseline":
-        return rag.RAGPipeline(embedder=embedder, store=VectorStore(), llm=llm, top_k=top_k)
-    raise ValueError(f"Unknown pipeline '{name}', available: {PIPELINES}")
+    opts = PIPELINES[name]
+    return rag.RAGPipeline(
+        embedder=embedder, store=VectorStore(), llm=llm, top_k=top_k, system_prompt=rag.SYSTEM_PROMPTS[opts["system_prompt"]]
+    )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", required=True, help="run name, e.g. baseline / iter1-hybrid")
-    parser.add_argument("--pipeline", default="baseline", choices=PIPELINES)
+    parser.add_argument("--pipeline", default="baseline", choices=list(PIPELINES))
     parser.add_argument("--stage", default="all", choices=("all", "retrieval", "e2e"))
     parser.add_argument("--conditions", default=",".join(CONDITIONS))
     parser.add_argument("--questions", default="", help="comma-separated question ids (default: all)")
@@ -95,7 +100,8 @@ def main() -> int:
         "embedding_model": settings.embedding_model,
         "chat_models": llm.models,
         "judge_models": judge.models,
-        "system_prompt_sha": hashlib.sha256(rag.SYSTEM_PROMPT.encode()).hexdigest()[:12],
+        "system_prompt": PIPELINES[args.pipeline]["system_prompt"],
+        "system_prompt_sha": hashlib.sha256(pipeline.system_prompt.encode()).hexdigest()[:12],
     }
     print(f"Run '{args.run}': {len(cases)} cases ({len(conditions)} conditions), pipeline={args.pipeline}")
 

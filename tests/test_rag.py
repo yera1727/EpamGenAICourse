@@ -77,6 +77,15 @@ class RAGPipelineTest(unittest.TestCase):
         self.assertIn("E06 means LiDAR blocked.", user["content"])
         self.assertIn("[2] source: doc-2 › S2", user["content"])
 
+    def test_system_prompt_version_is_configurable(self):
+        from orbitra_rag.rag import SYSTEM_PROMPT_V1, SYSTEM_PROMPTS
+
+        self.assertEqual(SYSTEM_PROMPT, SYSTEM_PROMPTS["v2"])
+        rag, _, _, llm = make_pipeline()
+        rag.system_prompt = SYSTEM_PROMPT_V1
+        rag.answer("What is E06?")
+        self.assertEqual(llm.messages[0]["content"], SYSTEM_PROMPT_V1)
+
     def test_stream_answer(self):
         rag, *_ = make_pipeline()
         hits, timings, stream = rag.stream_answer("What is E06?")
