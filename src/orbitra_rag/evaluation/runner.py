@@ -49,6 +49,8 @@ def run_retrieval(pipeline, cases: list[EvalCase], top_k: int = max(KS)) -> Stag
                 "retrieved": ids,
                 "scores": [round(h.score, 4) for h in hits],
             }
+            if getattr(pipeline, "last_rewrite", ""):
+                rec["rewritten_query"] = pipeline.last_rewrite
             if q.answerable:
                 rec.update(retrieval_metrics(ids, q.expected_chunks))
             records.append(rec)
@@ -108,9 +110,12 @@ def run_e2e(pipeline, judge_llm, cases: list[EvalCase], top_k: int = 5) -> Stage
             retrieved=ids,
             timings={k: round(v, 3) for k, v in result.timings.items()},
             latency_s=round(sum(result.timings.values()), 3),
-            tokens=result.usage.get("total_tokens", 0),
+            # answer tokens + tokens of auxiliary LLM calls (query rewriting)
+            tokens=result.usage.get("total_tokens", 0) + getattr(pipeline, "last_rewrite_tokens", 0),
             llm_calls=pipeline.llm.api_calls + pipeline.llm.cache_hits - calls_before,
         )
+        if getattr(pipeline, "last_rewrite", ""):
+            rec["rewritten_query"] = pipeline.last_rewrite
         if q.answerable:
             rec["context_hit"] = bool(set(ids) & set(q.expected_chunks))
         try:

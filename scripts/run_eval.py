@@ -32,14 +32,20 @@ from orbitra_rag.evaluation.cache import CachedEmbeddings, CachedLLM
 from orbitra_rag.evaluation.dataset import CONDITIONS, build_cases
 from orbitra_rag.evaluation.report import headline, write_run
 from orbitra_rag.evaluation.runner import run_e2e, run_retrieval
+from orbitra_rag.hybrid import HybridRAGPipeline
 from orbitra_rag.llm import LLMClient
 from orbitra_rag.providers import ConfigurationError
+from orbitra_rag.query_rewrite import QueryRewritePipeline
 from orbitra_rag.vector_store import VectorStore
 
 # name -> pipeline options; every evaluated variant stays reproducible
 PIPELINES = {
     "baseline": {"system_prompt": "v1"},
     "prompt-v2": {"system_prompt": "v2"},
+    # iteration 2 candidates (generation = prompt v2)
+    "hybrid-bm25": {"system_prompt": "v2", "retriever": "hybrid", "candidates": 30, "rrf_k": 10, "bm25_weight": 0.3},
+    "rewrite-replace": {"system_prompt": "v2", "retriever": "rewrite", "mode": "replace"},
+    "rewrite-fuse": {"system_prompt": "v2", "retriever": "rewrite", "mode": "fuse"},
 }
 
 
@@ -50,10 +56,16 @@ def patient(llm: LLMClient) -> LLMClient:
 
 
 def build_pipeline(name: str, embedder, llm, top_k: int):
-    opts = PIPELINES[name]
-    return rag.RAGPipeline(
-        embedder=embedder, store=VectorStore(), llm=llm, top_k=top_k, system_prompt=rag.SYSTEM_PROMPTS[opts["system_prompt"]]
+    opts = dict(PIPELINES[name])
+    common = dict(
+        embedder=embedder, store=VectorStore(), llm=llm, top_k=top_k, system_prompt=rag.SYSTEM_PROMPTS[opts.pop("system_prompt")]
     )
+    retriever = opts.pop("retriever", "dense")
+    if retriever == "hybrid":
+        return HybridRAGPipeline(**common, **opts)
+    if retriever == "rewrite":
+        return QueryRewritePipeline(**common, **opts)
+    return rag.RAGPipeline(**common)
 
 
 def main() -> int:
@@ -100,7 +112,7 @@ def main() -> int:
         "embedding_model": settings.embedding_model,
         "chat_models": llm.models,
         "judge_models": judge.models,
-        "system_prompt": PIPELINES[args.pipeline]["system_prompt"],
+        "pipeline_options": PIPELINES[args.pipeline],
         "system_prompt_sha": hashlib.sha256(pipeline.system_prompt.encode()).hexdigest()[:12],
     }
     print(f"Run '{args.run}': {len(cases)} cases ({len(conditions)} conditions), pipeline={args.pipeline}")

@@ -75,7 +75,7 @@ def render_run(summary: dict, e2e_records: list[dict] | None) -> str:
     e2e = summary.get("e2e")
     if e2e:
         lines += [
-            "## End-to-end answer quality (LLM judge, no product filter, top-5)",
+            f"## End-to-end answer quality (LLM judge, no product filter, top-{cfg['top_k']})",
             "",
             "| Condition | n | pass rate | correctness (0-5) | faithfulness | OOS refusal | false refusal | context hit@5 | latency p50 / p95, s | tokens | LLM calls | errors |",
             "|---|---|---|---|---|---|---|---|---|---|---|---|",

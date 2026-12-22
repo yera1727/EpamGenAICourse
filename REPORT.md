@@ -329,3 +329,146 @@ longer output (~+70 chars ≈ +20 output tokens) adds real generation time, well
   fusion. Target: hit@1 / MRR@5 ↑ (especially `noisy`, `colloquial`), with M1 ≥ 99.3% and M2 = 100%
   as guardrails; then evaluate whether a sharper ranking allows top-k = 3 to win back the token cost
   of iteration 1.
+
+---
+
+## Part 4. Iteration 2 — retrieval ranking and context cost
+
+### 4.1 Goal
+
+After iteration 1 the answer pass rate is 100% and the remaining weaknesses are on the retrieval
+side: ranking under `noisy` (hit@1 81.5%), the `q23` colloquial miss, and a context precision of only
+30% at top-5, which is also where the +16% token cost of iteration 1 comes from. Target metrics of this
+iteration: **hit@1 / MRR@5** (ranking), and, if ranking allows it, **tokens per answer** through a
+smaller top-k. Guardrails: M1 hit@5 ≥ 99.3%, M2 = 100%, faithfulness and out-of-scope refusal 100%.
+Generation is the iteration-1 prompt (v2) in every candidate.
+
+Candidates were screened first on the retrieval stage, which costs no generation/judge calls, and only
+a candidate that improves retrieval goes to the full end-to-end run.
+
+### 4.2 Candidate A — hybrid search: dense + BM25 with Reciprocal Rank Fusion (rejected)
+
+*Rationale.* The course material recommends not relying on embeddings alone and combining them with a
+lexical retriever: BM25 is exact on rare tokens (error codes, product and feature names) that an
+embedding may blur. Implementation: `src/orbitra_rag/hybrid.py` — an in-memory BM25 index over the
+same 116 chunks (`data/processed/chunks.jsonl`), product filter applied to both retrievers, RRF
+fusion `Σ weight / (k + rank)`; pipeline `hybrid-bm25`.
+
+*Parameter sweep* (top-N candidates per retriever 10/20/30, RRF k 10/30/60, BM25 weight 0.3/0.5/1.0,
+plus two gated variants), retrieval stage, no product filter, 135 answerable cases:
+
+| Retriever | hit@1 | hit@3 | hit@5 | MRR@5 | hit@1 colloquial | hit@1 ru |
+|---|---|---|---|---|---|---|
+| dense only (baseline) | **89.6%** | 98.5% | **99.3%** | **0.938** | **88.9%** | **92.6%** |
+| BM25 only | 44.4% | 67.4% | 79.3% | 0.575 | 25.9% | 25.9% |
+| RRF, equal weights (k=60, N=20) | 77.8% | 89.6% | 91.1% | 0.837 | 51.9% | 74.1% |
+| RRF, best (k=10, N=30, BM25 weight 0.3) — full run `iter2-hybrid-bm25` | 84.4% | 98.5% | 98.5% | 0.909 | 70.4% | 85.2% |
+| BM25 only for Latin-script queries (weight 0.3) | 85.9% | 99.3% | 99.3% | 0.920 | 70.4% | 92.6% |
+| BM25 only on code tokens like `E06`, `C4` (weight 0.3) | 83.7% | 96.3% | 97.0% | 0.897 | 88.9% | 85.2% |
+
+*Why it fails here.* BM25 helps exactly where expected — clean/noisy queries containing the
+documentation's words (`noisy` hit@1 81.5% → 85–89%) — but it is useless for the two conditions the
+system is meant to be robust to: `colloquial` (the customer's words are not in the documents, BM25 hit@1
+26%) and `ru` (no shared vocabulary with an English KB, 26%). In RRF every BM25 vote for a wrong chunk
+pushes the dense result down, so overall ranking gets worse in every configuration. The embedding model
+(`gemini-embedding-001`, multilingual) is strong, the KB is small, and every chunk carries a context
+header with product and section names, so the "lexical gap" that hybrid search closes in large
+technical corpora barely exists here. Error codes are already found by the dense retriever (all
+error-code questions are hit@1 in the baseline). **Rejected**: no gain on the target metric, loss on the
+guardrail.
+
+### 4.3 Candidate B — LLM query rewriting (rejected)
+
+*Rationale.* Pre-retrieval query transformation (rewriting / step-back, as in the course material)
+should remove the noise, fix typos, translate to English and map the customer's words to the
+documentation's vocabulary before the embedding is computed. Implementation:
+`src/orbitra_rag/query_rewrite.py` — one extra LLM call (`gemini-3.1-flash-lite`) with a prompt that
+lists the products, their components and error-code ranges and asks for one short English search
+query; the answer is still generated for the original question. Two modes: `replace` (search only with
+the rewritten query) and `fuse` (RRF of the original and the rewritten query, so a bad rewrite cannot
+lose what the original found).
+
+| Variant (retrieval stage) | hit@1 | hit@3 | hit@5 | recall@5 | MRR@5 | hit@1 noisy | hit@1 colloquial |
+|---|---|---|---|---|---|---|---|
+| dense, original query (baseline) | 89.6% | **98.5%** | **99.3%** | 93.7% | 0.938 | 81.5% | 88.9% |
+| `rewrite-replace` | **93.3%** | 95.6% | 96.3% | 92.0% | **0.946** | **92.6%** | **92.6%** |
+| `rewrite-fuse` | 89.6% | 97.0% | 99.3% | **95.2%** | 0.937 | 85.2% | 85.2% |
+
+*Observations.* Rewriting does what it promises for robustness: the five variants of a question
+collapse into practically the same query (e.g. all five variants of `q04` → "RoboVac R7 side brush
+replacement frequency"; Russian `q23` → "warranty coverage for filters"), so hit@1 becomes almost equal
+across conditions (92.6–96.3%) and `noisy` hit@1 rises by 11 pp. But the rewrite also *drops
+information*: "where is the serial number on the RoboVac R7" becomes "RoboVac R7 serial number
+location", and the chunk that actually holds the answer (*Contacting support*, which says where to find
+the serial number) falls out of the top-5 in 4 conditions; "how do I reset Wi-Fi" becomes "Wi-Fi reset
+instructions" and now ranks *Factory reset* first. `q23` colloquial is still missed (the rewrite keeps
+the customer's long description). Fusing both queries removes the losses and the gains together.
+
+*Cost.* +1 LLM call per question (+ a few hundred tokens, +0.5–1 s, and on the free tier one more request
+that can time out or hit the quota).
+
+*Decision.* **Rejected for now**: a +0.008 MRR gain with −3 pp hit@5 does not justify doubling the LLM
+calls on a system that already answers 100% of the golden set correctly. It remains the most promising
+option if real traffic turns out noisier or more multilingual than this dataset (its strength is the
+equalisation across conditions).
+
+### 4.4 Candidate C — smaller context: top-k 5 → 3 (rejected, finding kept)
+
+*Rationale.* Since neither A nor B improves the ranking of the dense retriever, the remaining lever is
+cost: dense hit@3 is already 98.5% (vs 99.3% at top-5: only `q27` under `typos` drops to rank 4; `q23`
+colloquial is missed at any k), while the context precision at top-5 is only 30%. Sending 3 instead of
+5 chunks should cut the context tokens and win back the cost of iteration 1. Run `iter2-topk3`
+(`--pipeline prompt-v2 --top-k 3`, full end-to-end; finished with a second API project after the first
+one hit the free-tier daily quota of 500 requests per model).
+
+| Metric (all 150 cases) | iter1 (v2, top-5) | iter2-topk3 (v2, top-3) | Δ |
+|---|---|---|---|
+| tokens / answer | 1 185 | **921** | **−22%** (also −10% vs. the baseline's 1 023) |
+| M2 answer pass rate | **100.0%** | 98.0% | −2.0 pp (3 failures) |
+| context hit (in the k chunks sent) | 99.3% | 98.5% | −0.7 pp |
+| faithfulness | **100%** | 98.0% | −2.0 pp |
+| **out-of-scope refusal** | **100%** | **86.7%** | **−13.3 pp (guardrail breached)** |
+| false refusal | 0.0% | 0.7% | +0.7 pp |
+| latency p50 / p95 | 1.15 / 20.1 s | 1.28 / 18.7 s | provider-dominated, no real difference |
+
+The three failures, reviewed manually:
+
+* `q27` typos (score 0) — expected: the chunk with the serial-number location is at rank 4 and is cut
+  off, so the model correctly says it has no information. A pure recall loss of the smaller k.
+* `q28` noisy and `q28` ru (score 1) — *"Does Orbitra sell a dishwasher?"* is now answered **"No, Orbitra
+  does not sell dishwashers"**, followed by the list of the four products, which the model took from the
+  system prompt, not from the context. With top-5 the same prompt declined ("there is no information
+  about dishwashers in the documentation"). This is a **latent weakness of the iteration-1 prompt**:
+  rule 3 ("state the conclusion when it follows from the documents") is applied to the *absence* of
+  information — "the documents do not mention a dishwasher" became "Orbitra does not sell one". The
+  conclusion is plausible, but it is not grounded, and for questions about products, prices or policies
+  such negative conclusions are exactly the kind of false promise the system must not make. With 5
+  chunks the extra (irrelevant) context apparently made the "nothing about it here" reading more likely;
+  with 3 chunks the model reasoned from the product list instead.
+
+*Decision.* **Rejected for now**: −22% tokens is attractive, but the hallucination guardrail is broken.
+The negative-inference weakness is not specific to top-3 — it was hidden by a favourable sample in
+iteration 1 — and has to be fixed in the prompt before a smaller context can be reconsidered.
+
+### 4.5 Milestone conclusions of iteration 2
+
+* **No change goes into the system in this iteration.** The production configuration stays
+  iteration 1 (dense retrieval, top-5, prompt v2). All three candidates were measured with the same
+  harness and rejected on data, which is the purpose of having the harness: none of the textbook
+  improvements helps *this* system on *this* load profile.
+  * Hybrid BM25 + RRF — worse ranking (MRR 0.909–0.920 vs 0.938), useless for colloquial and Russian queries.
+  * LLM query rewriting — more uniform ranking across conditions (hit@1 93.3%), but loses recall (hit@5
+    96.3%) and doubles the LLM calls. Kept in the code as the first option if real traffic is noisier.
+  * Top-k 3 — −22% tokens, but breaks the out-of-scope refusal guardrail.
+* **New risk found**: prompt v2 can turn "not in the documents" into a confident negative answer for
+  out-of-scope questions (2 of 15 out-of-scope cases at top-3). Since iteration 1 already showed 15/15
+  correct refusals at top-5, this is a variance-level risk, but in a high-cost failure category.
+* The infrastructure findings are confirmed again: free-tier quota (500 requests/model/day) and
+  overload (time-outs and 429/503 in every run) dominate latency and limit how many variants can be
+  evaluated per day. The answer cache made the screening affordable: every unchanged configuration was
+  re-measured at zero cost.
+* **Next iteration (3)**: prompt v3 — keep the grounded-reasoning rule but explicitly forbid conclusions
+  from the absence of information ("if the documents do not mention a product, feature or service, say
+  that you have no information about it; never state that it does not exist or is not offered"), then
+  re-evaluate at top-5 (must keep M2 = 100%, out-of-scope refusal = 100%) and at top-3 (to win back the
+  token cost).

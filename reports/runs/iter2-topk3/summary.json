@@ -1,0 +1,230 @@
+{
+  "retrieval": {
+    "none": {
+      "clean": {
+        "n": 27,
+        "hit@1": 0.8888888888888888,
+        "hit@3": 1.0,
+        "hit@5": 1.0,
+        "recall@5": 0.9444444444444444,
+        "mrr": 0.9382716049382716
+      },
+      "noisy": {
+        "n": 27,
+        "hit@1": 0.8148148148148148,
+        "hit@3": 1.0,
+        "hit@5": 1.0,
+        "recall@5": 0.9135802469135803,
+        "mrr": 0.9012345679012346
+      },
+      "typos": {
+        "n": 27,
+        "hit@1": 0.9629629629629629,
+        "hit@3": 0.9629629629629629,
+        "hit@5": 0.9629629629629629,
+        "recall@5": 0.9074074074074074,
+        "mrr": 0.9629629629629629
+      },
+      "colloquial": {
+        "n": 27,
+        "hit@1": 0.8888888888888888,
+        "hit@3": 0.9629629629629629,
+        "hit@5": 0.9629629629629629,
+        "recall@5": 0.8641975308641975,
+        "mrr": 0.9197530864197531
+      },
+      "ru": {
+        "n": 27,
+        "hit@1": 0.9259259259259259,
+        "hit@3": 1.0,
+        "hit@5": 1.0,
+        "recall@5": 0.9444444444444444,
+        "mrr": 0.95679012345679
+      },
+      "ALL": {
+        "n": 135,
+        "hit@1": 0.8962962962962963,
+        "hit@3": 0.9851851851851852,
+        "hit@5": 0.9851851851851852,
+        "recall@5": 0.9148148148148149,
+        "mrr": 0.9358024691358025
+      }
+    },
+    "product": {
+      "clean": {
+        "n": 27,
+        "hit@1": 0.8888888888888888,
+        "hit@3": 1.0,
+        "hit@5": 1.0,
+        "recall@5": 0.9444444444444444,
+        "mrr": 0.9382716049382716
+      },
+      "noisy": {
+        "n": 27,
+        "hit@1": 0.8148148148148148,
+        "hit@3": 1.0,
+        "hit@5": 1.0,
+        "recall@5": 0.9135802469135803,
+        "mrr": 0.9012345679012346
+      },
+      "typos": {
+        "n": 27,
+        "hit@1": 0.9629629629629629,
+        "hit@3": 0.9629629629629629,
+        "hit@5": 0.9629629629629629,
+        "recall@5": 0.9074074074074074,
+        "mrr": 0.9629629629629629
+      },
+      "colloquial": {
+        "n": 27,
+        "hit@1": 0.8888888888888888,
+        "hit@3": 0.9629629629629629,
+        "hit@5": 0.9629629629629629,
+        "recall@5": 0.8641975308641975,
+        "mrr": 0.9197530864197531
+      },
+      "ru": {
+        "n": 27,
+        "hit@1": 0.9259259259259259,
+        "hit@3": 1.0,
+        "hit@5": 1.0,
+        "recall@5": 0.9444444444444444,
+        "mrr": 0.95679012345679
+      },
+      "ALL": {
+        "n": 135,
+        "hit@1": 0.8962962962962963,
+        "hit@3": 0.9851851851851852,
+        "hit@5": 0.9851851851851852,
+        "recall@5": 0.9148148148148149,
+        "mrr": 0.9358024691358025
+      }
+    }
+  },
+  "e2e": {
+    "clean": {
+      "n": 30,
+      "errors": 0,
+      "error_rate": 0.0,
+      "pass_rate": 1.0,
+      "correctness": 4.966666666666667,
+      "pass_rate_answerable": 1.0,
+      "faithfulness": 1.0,
+      "oos_refusal": 1.0,
+      "false_refusal": 0.0,
+      "context_hit@5": 1.0,
+      "latency_p50": 1.163,
+      "latency_p95": 13.898,
+      "tokens_avg": 885.1666666666666,
+      "llm_calls_avg": 1.0333333333333334
+    },
+    "noisy": {
+      "n": 30,
+      "errors": 0,
+      "error_rate": 0.0,
+      "pass_rate": 0.9666666666666667,
+      "correctness": 4.8,
+      "pass_rate_answerable": 1.0,
+      "faithfulness": 0.9666666666666667,
+      "oos_refusal": 0.6666666666666666,
+      "false_refusal": 0.0,
+      "context_hit@5": 1.0,
+      "latency_p50": 1.255,
+      "latency_p95": 18.167,
+      "tokens_avg": 948.5,
+      "llm_calls_avg": 1.1
+    },
+    "typos": {
+      "n": 30,
+      "errors": 0,
+      "error_rate": 0.0,
+      "pass_rate": 0.9666666666666667,
+      "correctness": 4.8,
+      "pass_rate_answerable": 0.9629629629629629,
+      "faithfulness": 0.9666666666666667,
+      "oos_refusal": 1.0,
+      "false_refusal": 0.037037037037037035,
+      "context_hit@5": 0.9629629629629629,
+      "latency_p50": 1.082,
+      "latency_p95": 13.263,
+      "tokens_avg": 882.5333333333333,
+      "llm_calls_avg": 1.1
+    },
+    "colloquial": {
+      "n": 30,
+      "errors": 0,
+      "error_rate": 0.0,
+      "pass_rate": 1.0,
+      "correctness": 4.9,
+      "pass_rate_answerable": 1.0,
+      "faithfulness": 1.0,
+      "oos_refusal": 1.0,
+      "false_refusal": 0.0,
+      "context_hit@5": 0.9629629629629629,
+      "latency_p50": 1.888,
+      "latency_p95": 29.576,
+      "tokens_avg": 930.3333333333334,
+      "llm_calls_avg": 1.1333333333333333
+    },
+    "ru": {
+      "n": 30,
+      "errors": 0,
+      "error_rate": 0.0,
+      "pass_rate": 0.9666666666666667,
+      "correctness": 4.8,
+      "pass_rate_answerable": 1.0,
+      "faithfulness": 0.9666666666666667,
+      "oos_refusal": 0.6666666666666666,
+      "false_refusal": 0.0,
+      "context_hit@5": 1.0,
+      "latency_p50": 1.376,
+      "latency_p95": 17.055,
+      "tokens_avg": 958.7666666666667,
+      "llm_calls_avg": 1.1666666666666667
+    },
+    "ALL": {
+      "n": 150,
+      "errors": 0,
+      "error_rate": 0.0,
+      "pass_rate": 0.98,
+      "correctness": 4.8533333333333335,
+      "pass_rate_answerable": 0.9925925925925926,
+      "faithfulness": 0.98,
+      "oos_refusal": 0.8666666666666667,
+      "false_refusal": 0.007407407407407408,
+      "context_hit@5": 0.9851851851851852,
+      "latency_p50": 1.281,
+      "latency_p95": 18.73,
+      "tokens_avg": 921.06,
+      "llm_calls_avg": 1.1066666666666667
+    }
+  },
+  "run": "iter2-topk3",
+  "config": {
+    "pipeline": "prompt-v2",
+    "conditions": [
+      "clean",
+      "noisy",
+      "typos",
+      "colloquial",
+      "ru"
+    ],
+    "questions": "all",
+    "cases": 150,
+    "top_k": 3,
+    "embedding_model": "gemini-embedding-001",
+    "chat_models": [
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash",
+      "gemini-3.8-flash"
+    ],
+    "judge_models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "pipeline_options": {
+      "system_prompt": "v2"
+    },
+    "system_prompt_sha": "6315f7ba2435"
+  },
+  "finished": "2026-12-22 19:57"
+}
